@@ -53,7 +53,7 @@ window so you can raise `LLM_NUM_CTX` or switch to a retrieval approach.
 │   └── storage.py     # SQLite conversation history
 ├── data/
 │   └── company_rules.txt   # Source regulations (edit this)
-├── static/            # Web UI (index.html, script.js, style.css)
+├── static/            # Web UI (index.html, script.js, lib.js, style.css)
 ├── tests/             # pytest suite
 ├── .env.example       # Configuration template
 ├── requirements.txt

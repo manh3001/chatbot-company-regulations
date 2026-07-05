@@ -21,7 +21,7 @@ from app.rag_chain import (
 )
 
 load_dotenv()
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper())
 logger = logging.getLogger("chatbot_api")
 
 app = FastAPI(title="Company Chatbot API", version="2.0.0")
