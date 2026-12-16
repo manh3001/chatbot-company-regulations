@@ -13,8 +13,10 @@ Vietnamese, matching the language of the source regulations.
 
 - **Grounded answers** — the model is instructed to reply only from the supplied
   regulations and to say so when the information is not covered.
-- **Source citation** — each answer references the relevant section of the rules.
-- **Streaming responses** — token-by-token output via a dedicated endpoint.
+- **Source citation** — answers map to the actual regulation section; the web UI
+  shows a "Nguồn" chip that expands to reveal the original section text.
+- **Streaming responses** — Server-Sent Events (SSE) stream tokens and deliver
+  structured metadata (session, timestamp, source) in a final `meta` event.
 - **Answer cache** — repeated questions are served instantly from a JSON cache.
 - **Persistent history** — conversations are stored in SQLite and survive
   restarts.

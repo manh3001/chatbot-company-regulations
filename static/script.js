@@ -74,23 +74,33 @@ function startBotMessage() {
 
   let started = false;
   return {
-    pushToken(fullText) {
+    pushToken(delta) {
       if (!started) {
         body.innerHTML = "";
         started = true;
       }
-      body.textContent = fullText;
+      body.textContent += delta;
       scrollToBottom();
     },
-    finalize(rawAnswer, timestamp) {
-      const { answer, source } = parseCitation(rawAnswer);
-      body.innerHTML = renderMarkdown(answer);
+    finalize(answer, timestamp, source) {
+      body.innerHTML = renderMarkdown(answer || "");
 
       if (source) {
-        const chip = document.createElement("div");
+        const chip = document.createElement("button");
         chip.className = "source-chip";
-        chip.textContent = "Nguồn: " + source;
-        msg.appendChild(chip);
+        chip.type = "button";
+        chip.textContent = "Nguồn: " + source.title;
+
+        const panel = document.createElement("div");
+        panel.className = "source-panel";
+        panel.hidden = true;
+        panel.innerHTML = renderMarkdown(source.text || "");
+
+        chip.addEventListener("click", () => {
+          panel.hidden = !panel.hidden;
+          scrollToBottom();
+        });
+        msg.append(chip, panel);
       }
 
       const meta = document.createElement("div");
@@ -120,10 +130,10 @@ function startBotMessage() {
   };
 }
 
-// Renders a fully-known bot answer (used when restoring history in Task 4).
-function appendBotMessage(rawAnswer, timestamp) {
+// Dựng lại một câu trả lời đã biết đầy đủ (dùng khi khôi phục lịch sử).
+function appendBotMessage(answer, timestamp, source) {
   const handle = startBotMessage();
-  handle.finalize(rawAnswer, timestamp);
+  handle.finalize(answer, timestamp, source);
 }
 
 async function sendMessage() {
@@ -146,23 +156,44 @@ async function sendMessage() {
     });
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
 
-    const serverSession = response.headers.get("X-Session-Id");
-    if (serverSession) setSessionId(serverSession);
-
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let answer = "";
+    let buffer = "";
+    let finalized = false;
+
+    const handleEvents = (events) => {
+      for (const ev of events) {
+        let payload;
+        try {
+          payload = JSON.parse(ev.data);
+        } catch {
+          continue;
+        }
+        if (ev.event === "meta") {
+          if (payload.session_id) setSessionId(payload.session_id);
+          bot.finalize(payload.answer, payload.timestamp, payload.source);
+          finalized = true;
+        } else if (ev.event === "error") {
+          bot.error(payload.message || "Đã xảy ra lỗi.");
+          finalized = true;
+        } else if (payload.text) {
+          bot.pushToken(payload.text);
+        }
+      }
+    };
+
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      answer += decoder.decode(value, { stream: true });
-      bot.pushToken(answer);
+      buffer += decoder.decode(value, { stream: true });
+      const { events, rest } = parseSSE(buffer);
+      buffer = rest;
+      handleEvents(events);
     }
-    answer += decoder.decode();
+    buffer += decoder.decode();
+    handleEvents(parseSSE(buffer + "\n\n").events);
 
-    if (answer.trim()) {
-      bot.finalize(answer);
-    } else {
+    if (!finalized) {
       bot.error("Xin lỗi, tôi chưa có câu trả lời phù hợp.");
     }
   } catch (err) {
@@ -210,7 +241,7 @@ async function loadHistory() {
     }
     for (const turn of turns) {
       appendUserMessage(turn.user, turn.timestamp);
-      appendBotMessage(turn.bot, turn.timestamp);
+      appendBotMessage(turn.bot, turn.timestamp, turn.source);
     }
   } catch (err) {
     console.error(err);
