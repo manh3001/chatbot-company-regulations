@@ -10,6 +10,8 @@ import hashlib
 import logging
 import threading
 
+from fastapi import Header, HTTPException, Request
+
 logger = logging.getLogger(__name__)
 
 # --- Session signing ---------------------------------------------------------
@@ -65,3 +67,30 @@ class RateLimiter:
             count += 1
             self._hits[client] = (window, count)
             return count <= self.per_minute
+
+
+# --- FastAPI dependencies -----------------------------------------------------
+
+_rate_limiter = RateLimiter(int(os.getenv("RATE_LIMIT_PER_MINUTE", "30")))
+
+
+async def require_api_key(x_api_key: str | None = Header(default=None)):
+    """Nếu env API_KEY được đặt thì bắt buộc header X-API-Key khớp."""
+    expected = os.getenv("API_KEY")
+    if not expected:
+        return  # auth tắt (môi trường nội bộ dựa vào VPN/LAN)
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="API key không hợp lệ.")
+
+
+def _client_id(request: Request) -> str:
+    api_key = request.headers.get("X-API-Key")
+    if api_key:
+        return f"key:{api_key}"
+    host = request.client.host if request.client else "unknown"
+    return f"ip:{host}"
+
+
+async def rate_limit(request: Request):
+    if not _rate_limiter.allow(_client_id(request)):
+        raise HTTPException(status_code=429, detail="Quá nhiều yêu cầu, thử lại sau.")

@@ -1,4 +1,9 @@
 """Unit test cho app/security.py — không cần dựng server."""
+import asyncio
+
+import pytest
+from fastapi import HTTPException
+
 from app import security
 
 
@@ -59,3 +64,28 @@ def test_rate_limiter_resets_next_window(monkeypatch):
     assert rl.allow("a") is False
     monkeypatch.setattr(security.time, "time", lambda: 120.0)  # phút 2
     assert rl.allow("a") is True
+
+
+def test_require_api_key_disabled_when_unset(monkeypatch):
+    monkeypatch.delenv("API_KEY", raising=False)
+    # Không raise = cho qua
+    assert asyncio.run(security.require_api_key(x_api_key=None)) is None
+
+
+def test_require_api_key_accepts_correct_key(monkeypatch):
+    monkeypatch.setenv("API_KEY", "s3cret")
+    assert asyncio.run(security.require_api_key(x_api_key="s3cret")) is None
+
+
+def test_require_api_key_rejects_wrong_key(monkeypatch):
+    monkeypatch.setenv("API_KEY", "s3cret")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(security.require_api_key(x_api_key="nope"))
+    assert exc.value.status_code == 401
+
+
+def test_require_api_key_rejects_missing_key(monkeypatch):
+    monkeypatch.setenv("API_KEY", "s3cret")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(security.require_api_key(x_api_key=None))
+    assert exc.value.status_code == 401
