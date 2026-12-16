@@ -17,6 +17,7 @@ from app import storage
 from app import security
 from app import rules
 from app import analytics
+from app import retrieval
 from app.rag_chain import (
     create_qa_components,
     load_cache,
@@ -69,6 +70,16 @@ DOC_HASH = components["doc_hash"]
 CACHE = load_cache(DOC_HASH)  # normalized question -> {answer, timestamp}
 SECTIONS = rules.parse_sections(context_text)  # mục nội quy để map trích dẫn
 
+_num_ctx = int(os.getenv("LLM_NUM_CTX", "4096"))
+CONTEXT_BUDGET_CHARS = int(max(_num_ctx - 512, 0) * 2.5 * 0.8)
+
+
+def get_context(question: str) -> str:
+    """Nguyên văn khi tài liệu vừa ngân sách; ngược lại chọn mục liên quan bằng BM25."""
+    if context_fits:
+        return context_text
+    return retrieval.select_context(SECTIONS, question, CONTEXT_BUDGET_CHARS)
+
 logger.info("🌟 QA components loaded thành công")
 
 
@@ -110,7 +121,7 @@ def call_llm(formatted: str) -> str:
 
 def build_answer(question: str, history) -> str:
     formatted = prompt.format(
-        context=context_text,
+        context=get_context(question),
         question=question,
         history=format_history(history),
     )
@@ -217,7 +228,7 @@ async def ask_question_stream(req: QuestionRequest):
             )
 
     formatted = prompt.format(
-        context=context_text,
+        context=get_context(question),
         question=question,
         history=format_history(prior),
     )

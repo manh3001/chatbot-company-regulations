@@ -13,6 +13,9 @@ Vietnamese, matching the language of the source regulations.
 
 - **Grounded answers** — the model is instructed to reply only from the supplied
   regulations and to say so when the information is not covered.
+- **Scales to larger rule sets** — hybrid context: full-text for small documents,
+  automatic BM25 retrieval of the most relevant sections when the document would
+  overflow the model's context window.
 - **Source citation** — answers map to the actual regulation section; the web UI
   shows a "Nguồn" chip that expands to reveal the original section text.
 - **Streaming responses** — Server-Sent Events (SSE) stream tokens and deliver
@@ -31,11 +34,14 @@ Vietnamese, matching the language of the source regulations.
 
 ## How it works
 
-Because the regulations document is small, the app skips vector search /
-retrieval and loads the **entire document into the model's context** on startup.
-This avoids retrieving the wrong passage. A rough token estimate
-(`check_context_fits`) warns you if the document risks overflowing the context
-window so you can raise `LLM_NUM_CTX` or switch to a retrieval approach.
+Because the regulations document is small, the app loads the **entire document
+into the model's context** on startup — this avoids retrieving the wrong passage.
+A rough token estimate (`check_context_fits`) checks whether the document fits the
+context window. If the document would overflow, the app automatically falls back to
+**BM25 retrieval**: it ranks the regulation sections against the question and feeds
+only the most relevant ones (within the context budget) into the prompt, instead of
+letting the answer get truncated. Small documents keep using the full-text mode
+unchanged.
 
 ## Tech stack
 
