@@ -331,3 +331,16 @@ def test_admin_stats_rejects_wrong_key(client, fake_llm, monkeypatch):
     assert ok.status_code == 200
     body = ok.json()
     assert "stats" in body and "top_gaps" in body and "recent_negatives" in body
+
+
+def test_get_context_full_when_fits(monkeypatch):
+    monkeypatch.setattr(main_module, "context_fits", True)
+    assert main_module.get_context("giờ làm việc") == main_module.context_text
+
+
+def test_get_context_retrieves_when_overflow(monkeypatch):
+    monkeypatch.setattr(main_module, "context_fits", False)
+    monkeypatch.setattr(main_module, "CONTEXT_BUDGET_CHARS", 500)
+    ctx = main_module.get_context("nghỉ phép mấy ngày")
+    assert "phép" in ctx.lower()
+    assert len(ctx) < len(main_module.context_text)
