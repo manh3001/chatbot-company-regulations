@@ -53,7 +53,7 @@ window so you can raise `LLM_NUM_CTX` or switch to a retrieval approach.
 │   └── storage.py     # SQLite conversation history
 ├── data/
 │   └── company_rules.txt   # Source regulations (edit this)
-├── static/            # Web UI (index.html, script.js, style.css)
+├── static/            # Web UI (index.html, script.js, lib.js, style.css)
 ├── tests/             # pytest suite
 ├── .env.example       # Configuration template
 ├── requirements.txt
@@ -113,8 +113,17 @@ Copy `.env.example` to `.env` and adjust as needed:
 | `LLM_NUM_CTX`        | `4096`                   | Context window size (tokens)             |
 | `HISTORY_DB`         | `history.db`             | SQLite file for conversation history     |
 | `LOG_LEVEL`          | `INFO`                   | Logging level                            |
+| `ALLOWED_ORIGINS`    | `http://localhost:8000,http://127.0.0.1:8000` | Allowed CORS origins (comma-separated) |
+| `API_KEY`            | *(empty)*                | If set, require an `X-API-Key` header on `/ask`, `/ask_stream`, `/history` |
+| `RATE_LIMIT_PER_MINUTE` | `30`                  | Max requests per minute per client (0 = disabled) |
+| `SESSION_SECRET`     | *(empty → ephemeral)*    | HMAC key for signing session ids; set a fixed value so sessions survive restarts |
 
 > `.env` holds local settings only and is git-ignored — never commit it.
+
+> **Security (internal LAN/VPN):** session ids are HMAC-signed by the server, so
+> clients cannot read another session's history. Set `API_KEY` to require
+> `X-API-Key` on the API; leave it empty when the VPN/LAN perimeter is enough.
+> Requests are rate-limited per client.
 
 ## API endpoints
 
