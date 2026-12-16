@@ -1,18 +1,19 @@
 import os
 import time
-import uuid
 import logging
 import urllib.request
 from datetime import datetime
 from dotenv import load_dotenv
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import storage
+from app import security
 from app.rag_chain import (
     create_qa_components,
     load_cache,
@@ -26,13 +27,21 @@ logger = logging.getLogger("chatbot_api")
 
 app = FastAPI(title="Company Chatbot API", version="2.0.0")
 
-# CORS
+# CORS — giới hạn origin cho môi trường nội bộ; dùng API key qua header (không cookie)
+_origins = [
+    o.strip()
+    for o in os.getenv(
+        "ALLOWED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"
+    ).split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key"],
+    expose_headers=["X-Session-Id"],
 )
 
 MAX_HISTORY = 50
@@ -42,7 +51,7 @@ HISTORY_LIMIT = 3
 
 class QuestionRequest(BaseModel):
     question: str
-    session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    session_id: str = ""
     stream: bool = Field(False, description="Nếu true dùng streaming endpoint")
 
 
@@ -62,6 +71,13 @@ logger.info("🌟 QA components loaded thành công")
 def normalize_question(question: str) -> str:
     """Chuẩn hoá câu hỏi để dùng làm khoá cache (gộp khoảng trắng, bỏ hoa/thường)."""
     return " ".join(question.lower().split())
+
+
+def resolve_session(session_id: str) -> str:
+    """Giữ session nếu chữ ký hợp lệ, ngược lại cấp token mới đã ký."""
+    if session_id and security.verify_session(session_id):
+        return session_id
+    return security.issue_session()
 
 
 def validate_question(question: str) -> str:
@@ -100,14 +116,14 @@ def store_answer(session_id: str, question: str, answer: str, is_first_turn: boo
     return timestamp
 
 
-@app.post("/ask")
+@app.post("/ask", dependencies=[Depends(security.require_api_key), Depends(security.rate_limit)])
 async def ask_question(req: QuestionRequest):
     question = validate_question(req.question)
-    session_id = req.session_id
+    session_id = resolve_session(req.session_id)
     start = time.time()
     logger.info("Nhận câu hỏi: %s (session=%s)", question, session_id)
 
-    prior = storage.get_history(session_id, limit=HISTORY_LIMIT)
+    prior = await run_in_threadpool(storage.get_history, session_id, HISTORY_LIMIT)
     is_first_turn = len(prior) == 0
 
     if is_first_turn:
@@ -126,8 +142,10 @@ async def ask_question(req: QuestionRequest):
             )
 
     try:
-        answer = build_answer(question, prior)
-        timestamp = store_answer(session_id, question, answer, is_first_turn)
+        answer = await run_in_threadpool(build_answer, question, prior)
+        timestamp = await run_in_threadpool(
+            store_answer, session_id, question, answer, is_first_turn
+        )
         elapsed = round(time.time() - start, 3)
         logger.info("Trả lời xong trong %ss", elapsed)
 
@@ -146,15 +164,17 @@ async def ask_question(req: QuestionRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/ask_stream")
+@app.post("/ask_stream", dependencies=[Depends(security.require_api_key), Depends(security.rate_limit)])
 async def ask_question_stream(req: QuestionRequest):
     """Streaming endpoint: trả token dần bằng API streaming gốc của Ollama."""
     question = validate_question(req.question)
-    session_id = req.session_id
+    session_id = resolve_session(req.session_id)
     logger.info("Nhận (stream) câu hỏi: %s (session=%s)", question, session_id)
 
     prior = storage.get_history(session_id, limit=HISTORY_LIMIT)
     is_first_turn = len(prior) == 0
+
+    headers = {"X-Session-Id": session_id}
 
     if is_first_turn:
         cached = CACHE.get(normalize_question(question))
@@ -164,7 +184,9 @@ async def ask_question_stream(req: QuestionRequest):
             def cached_gen():
                 yield cached["answer"]
 
-            return StreamingResponse(cached_gen(), media_type="text/plain")
+            return StreamingResponse(
+                cached_gen(), media_type="text/plain", headers=headers
+            )
 
     formatted = prompt.format(
         context=context_text,
@@ -189,15 +211,15 @@ async def ask_question_stream(req: QuestionRequest):
         if answer:
             store_answer(session_id, question, answer, first_turn)
 
-    return StreamingResponse(generator(), media_type="text/plain")
+    return StreamingResponse(generator(), media_type="text/plain", headers=headers)
 
 
-@app.get("/history/{session_id}")
+@app.get("/history/{session_id}", dependencies=[Depends(security.require_api_key), Depends(security.rate_limit)])
 async def get_history(session_id: str):
-    return {
-        "session_id": session_id,
-        "history": storage.get_history(session_id, limit=MAX_HISTORY),
-    }
+    if not security.verify_session(session_id):
+        raise HTTPException(status_code=403, detail="Session không hợp lệ.")
+    rows = await run_in_threadpool(storage.get_history, session_id, MAX_HISTORY)
+    return {"session_id": session_id, "history": rows}
 
 
 @app.get("/health")

@@ -81,8 +81,8 @@ def test_cache_key_is_normalized(client, fake_llm):
 
 
 def test_history_records_turn(client, fake_llm):
-    sid = "test-session"
-    client.post("/ask", json={"question": "Giờ làm việc?", "session_id": sid})
+    r = client.post("/ask", json={"question": "Giờ làm việc?"})
+    sid = r.json()["session_id"]
     hist = client.get(f"/history/{sid}").json()
     assert len(hist["history"]) == 1
     assert hist["history"][0]["user"] == "Giờ làm việc?"
@@ -123,8 +123,8 @@ def test_health_reports_ollama_down(client, monkeypatch):
 
 def test_history_persists_across_storage_calls(client, fake_llm):
     """Lịch sử ghi vào SQLite phải đọc lại được (không phụ thuộc bộ nhớ tiến trình)."""
-    sid = "persist-session"
-    client.post("/ask", json={"question": "Giờ làm việc?", "session_id": sid})
+    r1 = client.post("/ask", json={"question": "Giờ làm việc?"})
+    sid = r1.json()["session_id"]
     client.post("/ask", json={"question": "Nghỉ trưa mấy giờ?", "session_id": sid})
     # đọc trực tiếp từ tầng storage, không qua dict trong main
     rows = storage.get_history(sid)
@@ -134,10 +134,11 @@ def test_history_persists_across_storage_calls(client, fake_llm):
 
 def test_followup_in_session_is_not_cached(client, fake_llm):
     """Lượt 2 trong cùng session có lịch sử -> không dùng cache, gọi LLM lại."""
-    sid = "conv-session"
-    payload = {"question": "Giờ làm việc?", "session_id": sid}
-    first = client.post("/ask", json=payload).json()
-    second = client.post("/ask", json=payload).json()
+    first = client.post("/ask", json={"question": "Giờ làm việc?"}).json()
+    sid = first["session_id"]
+    second = client.post(
+        "/ask", json={"question": "Giờ làm việc?", "session_id": sid}
+    ).json()
     assert first["cached"] is False
     assert second.get("cached") is False
     assert fake_llm["count"] == 2
@@ -145,10 +146,52 @@ def test_followup_in_session_is_not_cached(client, fake_llm):
 
 def test_history_passed_to_llm_on_followup(client, fake_llm):
     """Lượt sau phải nhận lịch sử của lượt trước trong cùng session."""
-    sid = "conv-session-2"
-    client.post("/ask", json={"question": "Giờ làm việc?", "session_id": sid})
+    first = client.post("/ask", json={"question": "Giờ làm việc?"}).json()
+    sid = first["session_id"]
     client.post("/ask", json={"question": "Còn nghỉ trưa?", "session_id": sid})
     history = fake_llm["last_history"]
     assert history is not None
     assert any(turn["user"] == "Giờ làm việc?" for turn in history)
     assert len(history) == 1
+
+
+def test_ask_returns_signed_session(client, fake_llm):
+    from app import security
+    sid = client.post("/ask", json={"question": "Giờ làm việc?"}).json()["session_id"]
+    assert security.verify_session(sid) is True
+
+
+def test_forged_session_rejected_on_history(client, fake_llm):
+    r = client.get("/history/forged.deadbeef")
+    assert r.status_code == 403
+
+
+def test_stream_returns_session_header(client, fake_llm, monkeypatch):
+    # stream dùng llm.stream trực tiếp; thay cả object llm để chạy offline
+    # (OllamaLLM là pydantic model nên không thể setattr .stream trực tiếp).
+    class _FakeLLM:
+        def stream(self, formatted):
+            yield "xin "
+            yield "chào"
+
+    monkeypatch.setattr(main_module, "llm", _FakeLLM())
+    with client.stream("POST", "/ask_stream", json={"question": "Chào?"}) as r:
+        assert r.status_code == 200
+        sid = r.headers.get("X-Session-Id")
+        list(r.iter_bytes())  # drain
+    from app import security
+    assert sid and security.verify_session(sid) is True
+
+
+def test_api_key_enforced_when_set(client, fake_llm, monkeypatch):
+    monkeypatch.setenv("API_KEY", "s3cret")
+    assert client.post("/ask", json={"question": "x"}).status_code == 401
+    ok = client.post("/ask", json={"question": "x"}, headers={"X-API-Key": "s3cret"})
+    assert ok.status_code == 200
+
+
+def test_rate_limit_returns_429(client, fake_llm, monkeypatch):
+    from app import security
+    monkeypatch.setattr(security, "_rate_limiter", security.RateLimiter(per_minute=1))
+    assert client.post("/ask", json={"question": "a"}).status_code == 200
+    assert client.post("/ask", json={"question": "b"}).status_code == 429
