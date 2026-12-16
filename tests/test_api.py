@@ -278,3 +278,56 @@ def test_history_maps_source_and_strips_line(client, fake_llm, monkeypatch):
     hist = client.get(f"/history/{sid}").json()["history"]
     assert hist[0]["bot"] == "8h-17h."
     assert hist[0]["source"]["id"] == "2"
+
+
+def test_ask_includes_turn_id(client, fake_llm):
+    data = client.post("/ask", json={"question": "x"}).json()
+    assert isinstance(data["turn_id"], int)
+
+
+def test_history_includes_turn_id(client, fake_llm):
+    sid = client.post("/ask", json={"question": "x"}).json()["session_id"]
+    hist = client.get(f"/history/{sid}").json()["history"]
+    assert isinstance(hist[0]["id"], int)
+
+
+def test_stream_meta_includes_turn_id(client, fake_llm, monkeypatch):
+    class _FakeLLM:
+        def stream(self, formatted):
+            yield "Trả lời."
+
+    monkeypatch.setattr(main_module, "llm", _FakeLLM())
+    with client.stream("POST", "/ask_stream", json={"question": "q"}) as r:
+        body = "".join(r.iter_text())
+    meta = next(d for e, d in _parse_sse(body) if e == "meta")
+    assert isinstance(meta["turn_id"], int)
+
+
+def test_feedback_updates_rating(client, fake_llm):
+    tid = client.post("/ask", json={"question": "x"}).json()["turn_id"]
+    r = client.post("/feedback", json={"turn_id": tid, "rating": "down"})
+    assert r.status_code == 200
+    assert any(t["id"] == tid and t["rating"] == -1 for t in storage.all_turns())
+
+
+def test_feedback_bad_rating(client, fake_llm):
+    tid = client.post("/ask", json={"question": "x"}).json()["turn_id"]
+    assert client.post("/feedback", json={"turn_id": tid, "rating": "meh"}).status_code == 400
+
+
+def test_feedback_unknown_turn(client, fake_llm):
+    assert client.post("/feedback", json={"turn_id": 999999, "rating": "up"}).status_code == 404
+
+
+def test_admin_stats_requires_config(client, fake_llm, monkeypatch):
+    monkeypatch.delenv("ADMIN_KEY", raising=False)
+    assert client.get("/admin/stats").status_code == 503
+
+
+def test_admin_stats_rejects_wrong_key(client, fake_llm, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    assert client.get("/admin/stats").status_code == 401
+    ok = client.get("/admin/stats", headers={"X-Admin-Key": "hr"})
+    assert ok.status_code == 200
+    body = ok.json()
+    assert "stats" in body and "top_gaps" in body and "recent_negatives" in body
