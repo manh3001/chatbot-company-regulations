@@ -83,3 +83,40 @@ def test_judge_case_llm_error_is_fail():
     ok, reason = evalmod.judge_case({"question": "q", "judge": "x"}, "answer", _LLM())
     assert ok is False
     assert "lỗi judge" in reason
+
+
+def test_run_with_injected_answer_fn(tmp_path):
+    golden = tmp_path / "g.json"
+    golden.write_text(
+        json.dumps(
+            [
+                {"id": "ok", "question": "q1", "expect": {"contains": ["alpha"]}},
+                {"id": "bad", "question": "q2", "expect": {"contains": ["beta"]}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    answers = {"q1": "alpha ok", "q2": "khong co"}
+    report = evalmod.run(
+        str(golden), use_judge=False, answer_fn=lambda q: answers[q], sections=SECTIONS
+    )
+    assert report["total"] == 2
+    assert report["passed"] == 1
+    by_id = {c["id"]: c["passed"] for c in report["cases"]}
+    assert by_id == {"ok": True, "bad": False}
+
+
+def test_run_marks_case_failed_on_answer_error(tmp_path):
+    golden = tmp_path / "g.json"
+    golden.write_text(
+        json.dumps([{"id": "boom", "question": "q", "expect": {"contains": ["x"]}}]),
+        encoding="utf-8",
+    )
+
+    def boom(_q):
+        raise RuntimeError("llm down")
+
+    report = evalmod.run(str(golden), answer_fn=boom, sections=SECTIONS)
+    assert report["passed"] == 0
+    assert report["cases"][0]["passed"] is False
+    assert any("llm down" in f for f in report["cases"][0]["failures"])
