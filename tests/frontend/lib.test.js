@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { escapeHtml, renderMarkdown, parseCitation } = require("../../static/lib.js");
+const { escapeHtml, renderMarkdown, parseSSE } = require("../../static/lib.js");
 
 test("escapeHtml neutralizes HTML", () => {
   assert.equal(
@@ -38,21 +38,23 @@ test("renderMarkdown renders headings", () => {
   assert.ok(renderMarkdown("## Title").includes("<h2>Title</h2>"));
 });
 
-test("parseCitation splits off a trailing Nguồn line", () => {
-  const { answer, source } = parseCitation(
-    "Giờ làm việc là 8h.\nNguồn: Mục 2. Thời gian làm việc"
+test("parseSSE returns complete frames and keeps the remainder", () => {
+  const { events, rest } = parseSSE(
+    'data: {"text":"a"}\n\nevent: meta\ndata: {"x":1}\n\ndata: {"text":"b"}'
   );
-  assert.equal(answer, "Giờ làm việc là 8h.");
-  assert.equal(source, "Mục 2. Thời gian làm việc");
+  assert.equal(events.length, 2);
+  assert.equal(events[0].event, "message");
+  assert.equal(events[0].data, '{"text":"a"}');
+  assert.equal(events[1].event, "meta");
+  assert.equal(rest, 'data: {"text":"b"}');
 });
 
-test("parseCitation returns null source when absent", () => {
-  const { answer, source } = parseCitation("Không có thông tin trong nội quy.");
-  assert.equal(answer, "Không có thông tin trong nội quy.");
-  assert.equal(source, null);
-});
-
-test("parseCitation ignores trailing blank lines after the source", () => {
-  const { source } = parseCitation("Trả lời.\nNguồn: Mục 1\n\n");
-  assert.equal(source, "Mục 1");
+test("parseSSE completes a split frame across two calls", () => {
+  const first = parseSSE('data: {"text":"a"}\n\nev');
+  assert.equal(first.events.length, 1);
+  assert.equal(first.rest, "ev");
+  const second = parseSSE(first.rest + "ent: meta\ndata: {}\n\n");
+  assert.equal(second.events.length, 1);
+  assert.equal(second.events[0].event, "meta");
+  assert.equal(second.rest, "");
 });

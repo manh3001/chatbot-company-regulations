@@ -62,23 +62,25 @@ function renderMarkdown(text) {
   return out.join("\n");
 }
 
-function parseCitation(text) {
-  const raw = String(text);
-  const lines = raw.split("\n");
-  let last = lines.length - 1;
-  while (last >= 0 && lines[last].trim() === "") last--;
-  if (last >= 0) {
-    const match = lines[last].match(/^\s*Nguồn:\s*(.+)$/);
-    if (match) {
-      return {
-        answer: lines.slice(0, last).join("\n").trim(),
-        source: match[1].trim(),
-      };
+// Gom các khung SSE hoàn chỉnh (ngăn bằng "\n\n") từ buffer đang tích luỹ.
+// Trả { events, rest }; `rest` là phần khung chưa hoàn chỉnh để nối chunk sau.
+function parseSSE(buffer) {
+  const events = [];
+  let idx;
+  while ((idx = buffer.indexOf("\n\n")) !== -1) {
+    const block = buffer.slice(0, idx);
+    buffer = buffer.slice(idx + 2);
+    let event = "message";
+    let data = "";
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data += line.slice(5).trim();
     }
+    if (data) events.push({ event, data });
   }
-  return { answer: raw.trim(), source: null };
+  return { events, rest: buffer };
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { escapeHtml, renderMarkdown, parseCitation };
+  module.exports = { escapeHtml, renderMarkdown, parseSSE };
 }
