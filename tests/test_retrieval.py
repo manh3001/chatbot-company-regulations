@@ -38,3 +38,9 @@ def test_select_context_nonsense_query_still_returns_content():
 
 def test_select_context_empty_sections():
     assert retrieval.select_context([], "bất kỳ", char_budget=500) == ""
+
+
+def test_select_context_zero_budget_returns_first_section_only():
+    ctx = retrieval.select_context(SECTIONS, "nghỉ phép", char_budget=0)
+    assert ctx.strip() != ""  # vẫn gồm mục đầu dù budget 0
+    assert "\n\n# " not in ctx  # chỉ một mục, không có mục thứ hai
