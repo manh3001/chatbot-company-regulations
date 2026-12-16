@@ -39,3 +39,47 @@ def test_grade_case_no_info():
 
 def test_grade_case_empty_expect_passes():
     assert evalmod.grade_case({"id": "x", "question": "q"}, "bất kỳ", SECTIONS)["passed"] is True
+
+
+def test_parse_judgment_pass():
+    ok, reason = evalmod.parse_judgment("PASS: đủ ý")
+    assert ok is True
+
+
+def test_parse_judgment_fail():
+    ok, reason = evalmod.parse_judgment("FAIL: thiếu mục 2")
+    assert ok is False
+    assert "thiếu" in reason
+
+
+def test_parse_judgment_garbage_is_fail():
+    ok, _ = evalmod.parse_judgment("linh tinh không rõ")
+    assert ok is False
+
+
+def test_build_judge_prompt_contains_fields():
+    p = evalmod.build_judge_prompt(
+        {"question": "Giờ làm?", "judge": "nêu khung 08:00-17:00"}, "08:00-17:00"
+    )
+    assert "Giờ làm?" in p
+    assert "08:00-17:00" in p
+    assert "nêu khung 08:00-17:00" in p
+
+
+def test_judge_case_uses_llm_and_parses():
+    class _LLM:
+        def invoke(self, prompt):
+            return "PASS: ổn"
+
+    ok, _ = evalmod.judge_case({"question": "q", "judge": "x"}, "answer", _LLM())
+    assert ok is True
+
+
+def test_judge_case_llm_error_is_fail():
+    class _LLM:
+        def invoke(self, prompt):
+            raise RuntimeError("down")
+
+    ok, reason = evalmod.judge_case({"question": "q", "judge": "x"}, "answer", _LLM())
+    assert ok is False
+    assert "lỗi judge" in reason
