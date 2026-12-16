@@ -41,3 +41,27 @@ def verify_session(token) -> bool:
         return False
     raw, sig = token.rsplit(".", 1)
     return hmac.compare_digest(sig, _sign(raw))
+
+
+# --- Rate limiting -----------------------------------------------------------
+
+
+class RateLimiter:
+    """Giới hạn fixed-window theo client, in-memory. per_minute<=0 = tắt."""
+
+    def __init__(self, per_minute: int):
+        self.per_minute = per_minute
+        self._lock = threading.Lock()
+        self._hits: dict[str, tuple[int, int]] = {}  # client -> (phút, số lần)
+
+    def allow(self, client: str) -> bool:
+        if self.per_minute <= 0:
+            return True
+        now_min = int(time.time() // 60)
+        with self._lock:
+            window, count = self._hits.get(client, (now_min, 0))
+            if window != now_min:
+                window, count = now_min, 0
+            count += 1
+            self._hits[client] = (window, count)
+            return count <= self.per_minute
