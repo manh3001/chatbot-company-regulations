@@ -4,20 +4,18 @@ const sendBtn = document.getElementById("send-btn");
 
 const SESSION_KEY = "chat_session_id";
 
-function getSessionId() {
-  let id = localStorage.getItem(SESSION_KEY);
-  if (!id) {
-    id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-    localStorage.setItem(SESSION_KEY, id);
-  }
-  return id;
-}
-
-let sessionId = getSessionId();
+// Session do server cấp (đã ký HMAC). Client chỉ lưu lại, không tự sinh.
+let sessionId = localStorage.getItem(SESSION_KEY) || "";
 
 function setSessionId(id) {
+  if (!id) return;
   sessionId = id;
   localStorage.setItem(SESSION_KEY, id);
+}
+
+function apiKeyHeaders() {
+  const key = localStorage.getItem("chat_api_key");
+  return key ? { "X-API-Key": key } : {};
 }
 
 let isStreaming = false;
@@ -143,10 +141,13 @@ async function sendMessage() {
   try {
     const response = await fetch("/ask_stream", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...apiKeyHeaders() },
       body: JSON.stringify({ question, session_id: sessionId }),
     });
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+
+    const serverSession = response.headers.get("X-Session-Id");
+    if (serverSession) setSessionId(serverSession);
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -192,8 +193,13 @@ function showWelcome() {
 }
 
 async function loadHistory() {
+  if (!sessionId) {
+    clearChat();
+    showWelcome();
+    return;
+  }
   try {
-    const res = await fetch(`/history/${sessionId}`);
+    const res = await fetch(`/history/${sessionId}`, { headers: apiKeyHeaders() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const turns = (data && data.history) || [];
@@ -245,9 +251,8 @@ themeToggle.addEventListener("click", () => {
 });
 
 newChatBtn.addEventListener("click", () => {
-  const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-  setSessionId(id);
-  sessionId = id;
+  sessionId = "";
+  localStorage.removeItem(SESSION_KEY);
   clearChat();
   showWelcome();
   userInput.focus();
