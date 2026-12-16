@@ -37,7 +37,7 @@ def issue_session() -> str:
     return f"{raw}.{_sign(raw)}"
 
 
-def verify_session(token) -> bool:
+def verify_session(token: str | None) -> bool:
     """True nếu token do server này ký (chữ ký khớp bí mật hiện tại)."""
     if not token or not isinstance(token, str) or "." not in token:
         return False
