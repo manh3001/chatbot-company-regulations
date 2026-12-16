@@ -195,3 +195,28 @@ def test_rate_limit_returns_429(client, fake_llm, monkeypatch):
     monkeypatch.setattr(security, "_rate_limiter", security.RateLimiter(per_minute=1))
     assert client.post("/ask", json={"question": "a"}).status_code == 200
     assert client.post("/ask", json={"question": "b"}).status_code == 429
+
+
+def test_history_requires_api_key_when_set(client, fake_llm, monkeypatch):
+    # tạo session hợp lệ trước khi bật key
+    sid = client.post("/ask", json={"question": "x"}).json()["session_id"]
+    monkeypatch.setenv("API_KEY", "s3cret")
+    assert client.get(f"/history/{sid}").status_code == 401
+    ok = client.get(f"/history/{sid}", headers={"X-API-Key": "s3cret"})
+    assert ok.status_code == 200
+
+
+def test_cached_stream_sets_session_header(client, fake_llm):
+    # nhánh cached của /ask_stream cũng phải set X-Session-Id
+    q = "Giờ làm việc?"
+    main_module.CACHE[main_module.normalize_question(q)] = {
+        "answer": "8h-17h",
+        "timestamp": "2026-01-01 00:00:00",
+    }
+    with client.stream("POST", "/ask_stream", json={"question": q}) as r:
+        assert r.status_code == 200
+        sid = r.headers.get("X-Session-Id")
+        body = b"".join(r.iter_bytes())
+    from app import security
+    assert sid and security.verify_session(sid) is True
+    assert b"8h-17h" in body
