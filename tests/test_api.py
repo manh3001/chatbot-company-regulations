@@ -5,12 +5,30 @@ Các test này chạy OFFLINE: ta thay (mock) LLM bằng một hàm giả nên k
 Ollama đang chạy. Mục tiêu là khoá hành vi của tầng API (validate, cache,
 chuẩn hoá câu hỏi, health, history) để tránh hồi quy.
 """
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_module
 from app import storage
 from app.main import app
+
+
+def _parse_sse(text: str):
+    """Tách khung SSE 'event/data' thành list (event, payload_dict)."""
+    frames = []
+    for block in text.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        event, data = "message", None
+        for line in block.split("\n"):
+            if line.startswith("event:"):
+                event = line[len("event:"):].strip()
+            elif line.startswith("data:"):
+                data = line[len("data:"):].strip()
+        frames.append((event, json.loads(data) if data else None))
+    return frames
 
 
 @pytest.fixture(autouse=True)
@@ -166,21 +184,26 @@ def test_forged_session_rejected_on_history(client, fake_llm):
     assert r.status_code == 403
 
 
-def test_stream_returns_session_header(client, fake_llm, monkeypatch):
-    # stream dùng llm.stream trực tiếp; thay cả object llm để chạy offline
-    # (OllamaLLM là pydantic model nên không thể setattr .stream trực tiếp).
+def test_stream_emits_tokens_and_meta(client, fake_llm, monkeypatch):
     class _FakeLLM:
         def stream(self, formatted):
-            yield "xin "
-            yield "chào"
+            yield "Giờ làm việc 08:00–17:00.\n"
+            yield "Nguồn: Mục 2. Thời gian làm việc"
 
     monkeypatch.setattr(main_module, "llm", _FakeLLM())
-    with client.stream("POST", "/ask_stream", json={"question": "Chào?"}) as r:
+    with client.stream("POST", "/ask_stream", json={"question": "Giờ làm?"}) as r:
         assert r.status_code == 200
-        sid = r.headers.get("X-Session-Id")
-        list(r.iter_bytes())  # drain
+        assert "text/event-stream" in r.headers["content-type"]
+        body = "".join(r.iter_text())
+    frames = _parse_sse(body)
+    events = [e for e, _ in frames]
+    assert any(e == "message" for e in events)  # có token
+    assert "meta" in events
+    meta = next(d for e, d in frames if e == "meta")
     from app import security
-    assert sid and security.verify_session(sid) is True
+    assert security.verify_session(meta["session_id"]) is True
+    assert meta["source"]["id"] == "2"
+    assert "Nguồn" not in meta["answer"]
 
 
 def test_api_key_enforced_when_set(client, fake_llm, monkeypatch):
@@ -206,17 +229,39 @@ def test_history_requires_api_key_when_set(client, fake_llm, monkeypatch):
     assert ok.status_code == 200
 
 
-def test_cached_stream_sets_session_header(client, fake_llm):
-    # nhánh cached của /ask_stream cũng phải set X-Session-Id
+def test_cached_stream_emits_meta(client, fake_llm):
     q = "Giờ làm việc?"
     main_module.CACHE[main_module.normalize_question(q)] = {
-        "answer": "8h-17h",
+        "answer": "8h-17h.\nNguồn: Mục 2. Thời gian làm việc",
         "timestamp": "2026-01-01 00:00:00",
     }
     with client.stream("POST", "/ask_stream", json={"question": q}) as r:
-        assert r.status_code == 200
-        sid = r.headers.get("X-Session-Id")
-        body = b"".join(r.iter_bytes())
-    from app import security
-    assert sid and security.verify_session(sid) is True
-    assert b"8h-17h" in body
+        body = "".join(r.iter_text())
+    frames = _parse_sse(body)
+    meta = next(d for e, d in frames if e == "meta")
+    assert meta["source"]["id"] == "2"
+    assert meta["answer"] == "8h-17h."
+    assert meta["timestamp"] == "2026-01-01 00:00:00"
+
+
+def test_ask_returns_source(client, fake_llm, monkeypatch):
+    monkeypatch.setattr(
+        main_module,
+        "build_answer",
+        lambda q, h: "8h-17h.\nNguồn: Mục 2. Thời gian làm việc",
+    )
+    data = client.post("/ask", json={"question": "Giờ làm?"}).json()
+    assert data["source"]["id"] == "2"
+    assert "08:00" in data["source"]["text"]
+
+
+def test_history_maps_source_and_strips_line(client, fake_llm, monkeypatch):
+    monkeypatch.setattr(
+        main_module,
+        "build_answer",
+        lambda q, h: "8h-17h.\nNguồn: Mục 2. Thời gian làm việc",
+    )
+    sid = client.post("/ask", json={"question": "Giờ làm?"}).json()["session_id"]
+    hist = client.get(f"/history/{sid}").json()["history"]
+    assert hist[0]["bot"] == "8h-17h."
+    assert hist[0]["source"]["id"] == "2"

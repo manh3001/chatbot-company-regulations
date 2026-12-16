@@ -1,4 +1,5 @@
 import os
+import json
 import time
 import logging
 import urllib.request
@@ -14,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app import storage
 from app import security
+from app import rules
 from app.rag_chain import (
     create_qa_components,
     load_cache,
@@ -64,6 +66,7 @@ context_fits = components.get("context_fits", True)
 
 DOC_HASH = components["doc_hash"]
 CACHE = load_cache(DOC_HASH)  # normalized question -> {answer, timestamp}
+SECTIONS = rules.parse_sections(context_text)  # mục nội quy để map trích dẫn
 
 logger.info("🌟 QA components loaded thành công")
 
@@ -78,6 +81,12 @@ def resolve_session(session_id: str) -> str:
     if session_id and security.verify_session(session_id):
         return session_id
     return security.issue_session()
+
+
+def _sse(data: dict, event: str | None = None) -> str:
+    """Dựng một khung SSE. event=None -> khung 'message' mặc định."""
+    prefix = f"event: {event}\n" if event else ""
+    return f"{prefix}data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def validate_question(question: str) -> str:
@@ -130,6 +139,7 @@ async def ask_question(req: QuestionRequest):
         cached = CACHE.get(normalize_question(question))
         if cached:
             logger.info("Lấy câu trả lời từ cache")
+            _, source = rules.resolve_citation(cached["answer"], SECTIONS)
             return JSONResponse(
                 {
                     "session_id": session_id,
@@ -138,6 +148,7 @@ async def ask_question(req: QuestionRequest):
                     "response_time": round(time.time() - start, 3),
                     "cached": True,
                     "timestamp": cached["timestamp"],
+                    "source": source,
                 }
             )
 
@@ -149,6 +160,7 @@ async def ask_question(req: QuestionRequest):
         elapsed = round(time.time() - start, 3)
         logger.info("Trả lời xong trong %ss", elapsed)
 
+        _, source = rules.resolve_citation(answer, SECTIONS)
         return JSONResponse(
             {
                 "session_id": session_id,
@@ -157,6 +169,7 @@ async def ask_question(req: QuestionRequest):
                 "response_time": elapsed,
                 "cached": False,
                 "timestamp": timestamp,
+                "source": source,
             }
         )
     except Exception as e:
@@ -174,7 +187,7 @@ async def ask_question_stream(req: QuestionRequest):
     prior = storage.get_history(session_id, limit=HISTORY_LIMIT)
     is_first_turn = len(prior) == 0
 
-    headers = {"X-Session-Id": session_id}
+    sse_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
     if is_first_turn:
         cached = CACHE.get(normalize_question(question))
@@ -182,10 +195,21 @@ async def ask_question_stream(req: QuestionRequest):
             logger.info("Stream câu trả lời từ cache")
 
             def cached_gen():
-                yield cached["answer"]
+                raw = cached["answer"]
+                yield _sse({"text": raw})
+                clean, source = rules.resolve_citation(raw, SECTIONS)
+                yield _sse(
+                    {
+                        "session_id": session_id,
+                        "timestamp": cached["timestamp"],
+                        "answer": clean,
+                        "source": source,
+                    },
+                    event="meta",
+                )
 
             return StreamingResponse(
-                cached_gen(), media_type="text/plain", headers=headers
+                cached_gen(), media_type="text/event-stream", headers=sse_headers
             )
 
     formatted = prompt.format(
@@ -202,16 +226,30 @@ async def ask_question_stream(req: QuestionRequest):
             for chunk in llm.stream(formatted):
                 text = chunk if isinstance(chunk, str) else str(chunk)
                 parts.append(text)
-                yield text
+                yield _sse({"text": text})
         except Exception as e:
             logger.exception("❌ Lỗi streaming")
-            yield f"\n[Lỗi: {e}]"
+            yield _sse({"message": str(e)}, event="error")
             return
-        answer = "".join(parts).strip()
-        if answer:
-            store_answer(session_id, question, answer, first_turn)
+        raw = "".join(parts).strip()
+        if not raw:
+            yield _sse({"message": "Không có câu trả lời phù hợp."}, event="error")
+            return
+        timestamp = store_answer(session_id, question, raw, first_turn)
+        clean, source = rules.resolve_citation(raw, SECTIONS)
+        yield _sse(
+            {
+                "session_id": session_id,
+                "timestamp": timestamp,
+                "answer": clean,
+                "source": source,
+            },
+            event="meta",
+        )
 
-    return StreamingResponse(generator(), media_type="text/plain", headers=headers)
+    return StreamingResponse(
+        generator(), media_type="text/event-stream", headers=sse_headers
+    )
 
 
 @app.get("/history/{session_id}", dependencies=[Depends(security.require_api_key), Depends(security.rate_limit)])
@@ -219,7 +257,18 @@ async def get_history(session_id: str):
     if not security.verify_session(session_id):
         raise HTTPException(status_code=403, detail="Session không hợp lệ.")
     rows = await run_in_threadpool(storage.get_history, session_id, MAX_HISTORY)
-    return {"session_id": session_id, "history": rows}
+    history = []
+    for r in rows:
+        clean, source = rules.resolve_citation(r["bot"], SECTIONS)
+        history.append(
+            {
+                "user": r["user"],
+                "bot": clean,
+                "source": source,
+                "timestamp": r["timestamp"],
+            }
+        )
+    return {"session_id": session_id, "history": history}
 
 
 @app.get("/health")
