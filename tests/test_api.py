@@ -244,6 +244,19 @@ def test_cached_stream_emits_meta(client, fake_llm):
     assert meta["timestamp"] == "2026-01-01 00:00:00"
 
 
+def test_stream_empty_answer_emits_error(client, fake_llm, monkeypatch):
+    class _FakeLLM:
+        def stream(self, formatted):
+            yield "   "
+
+    monkeypatch.setattr(main_module, "llm", _FakeLLM())
+    with client.stream("POST", "/ask_stream", json={"question": "?"}) as r:
+        body = "".join(r.iter_text())
+    events = [e for e, _ in _parse_sse(body)]
+    assert "error" in events
+    assert "meta" not in events  # không lưu lượt rỗng
+
+
 def test_ask_returns_source(client, fake_llm, monkeypatch):
     monkeypatch.setattr(
         main_module,
