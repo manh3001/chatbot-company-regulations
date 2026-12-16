@@ -83,6 +83,17 @@ async def require_api_key(x_api_key: str | None = Header(default=None)):
         raise HTTPException(status_code=401, detail="API key không hợp lệ.")
 
 
+async def require_admin_key(x_admin_key: str | None = Header(default=None)):
+    """Dashboard HR: ADMIN_KEY trống -> 503 (chưa cấu hình); sai/thiếu -> 401."""
+    expected = os.getenv("ADMIN_KEY")
+    if not expected:
+        raise HTTPException(
+            status_code=503, detail="Dashboard chưa được cấu hình (thiếu ADMIN_KEY)."
+        )
+    if not x_admin_key or not hmac.compare_digest(x_admin_key, expected):
+        raise HTTPException(status_code=401, detail="Admin key không hợp lệ.")
+
+
 def _client_id(request: Request) -> str:
     api_key = request.headers.get("X-API-Key")
     if api_key:

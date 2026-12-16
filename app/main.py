@@ -3,7 +3,7 @@ import json
 import time
 import logging
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 
 from fastapi import FastAPI, HTTPException, Depends
@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from app import storage
 from app import security
 from app import rules
+from app import analytics
 from app.rag_chain import (
     create_qa_components,
     load_cache,
@@ -116,13 +117,13 @@ def build_answer(question: str, history) -> str:
     return call_llm(formatted).strip()
 
 
-def store_answer(session_id: str, question: str, answer: str, is_first_turn: bool) -> str:
+def store_answer(session_id: str, question: str, answer: str, is_first_turn: bool) -> tuple[str, int]:
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    storage.add_turn(session_id, question, answer, timestamp)
+    turn_id = storage.add_turn(session_id, question, answer, timestamp)
     if is_first_turn:
         CACHE[normalize_question(question)] = {"answer": answer, "timestamp": timestamp}
         save_cache(CACHE, DOC_HASH)
-    return timestamp
+    return timestamp, turn_id
 
 
 @app.post("/ask", dependencies=[Depends(security.require_api_key), Depends(security.rate_limit)])
@@ -149,12 +150,13 @@ async def ask_question(req: QuestionRequest):
                     "cached": True,
                     "timestamp": cached["timestamp"],
                     "source": source,
+                    "turn_id": None,
                 }
             )
 
     try:
         answer = await run_in_threadpool(build_answer, question, prior)
-        timestamp = await run_in_threadpool(
+        timestamp, turn_id = await run_in_threadpool(
             store_answer, session_id, question, answer, is_first_turn
         )
         elapsed = round(time.time() - start, 3)
@@ -170,6 +172,7 @@ async def ask_question(req: QuestionRequest):
                 "cached": False,
                 "timestamp": timestamp,
                 "source": source,
+                "turn_id": turn_id,
             }
         )
     except Exception as e:
@@ -204,6 +207,7 @@ async def ask_question_stream(req: QuestionRequest):
                         "timestamp": cached["timestamp"],
                         "answer": clean,
                         "source": source,
+                        "turn_id": None,
                     },
                     event="meta",
                 )
@@ -235,7 +239,7 @@ async def ask_question_stream(req: QuestionRequest):
         if not raw:
             yield _sse({"message": "Không có câu trả lời phù hợp."}, event="error")
             return
-        timestamp = store_answer(session_id, question, raw, first_turn)
+        timestamp, turn_id = store_answer(session_id, question, raw, first_turn)
         clean, source = rules.resolve_citation(raw, SECTIONS)
         yield _sse(
             {
@@ -243,6 +247,7 @@ async def ask_question_stream(req: QuestionRequest):
                 "timestamp": timestamp,
                 "answer": clean,
                 "source": source,
+                "turn_id": turn_id,
             },
             event="meta",
         )
@@ -262,6 +267,7 @@ async def get_history(session_id: str):
         clean, source = rules.resolve_citation(r["bot"], SECTIONS)
         history.append(
             {
+                "id": r["id"],
                 "user": r["user"],
                 "bot": clean,
                 "source": source,
@@ -269,6 +275,37 @@ async def get_history(session_id: str):
             }
         )
     return {"session_id": session_id, "history": history}
+
+
+class FeedbackRequest(BaseModel):
+    turn_id: int
+    rating: str
+
+
+@app.post("/feedback", dependencies=[Depends(security.require_api_key), Depends(security.rate_limit)])
+async def feedback(req: FeedbackRequest):
+    mapping = {"up": 1, "down": -1}
+    if req.rating not in mapping:
+        raise HTTPException(status_code=400, detail="rating phải là 'up' hoặc 'down'.")
+    ok = await run_in_threadpool(storage.set_rating, req.turn_id, mapping[req.rating])
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy lượt hội thoại.")
+    return {"ok": True}
+
+
+@app.get("/admin/stats", dependencies=[Depends(security.require_admin_key)])
+async def admin_stats(days: int = 0):
+    since_ts = None
+    if days and days > 0:
+        cutoff = datetime.now() - timedelta(days=days)
+        since_ts = cutoff.strftime("%Y-%m-%d %H:%M:%S")
+    turns = await run_in_threadpool(storage.all_turns, since_ts)
+    return analytics.summarize(turns, SECTIONS)
+
+
+@app.get("/admin")
+async def admin_page():
+    return FileResponse("static/admin.html")
 
 
 @app.get("/health")

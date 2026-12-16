@@ -89,3 +89,22 @@ def test_require_api_key_rejects_missing_key(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(security.require_api_key(x_api_key=None))
     assert exc.value.status_code == 401
+
+
+def test_require_admin_key_blocks_when_unset(monkeypatch):
+    monkeypatch.delenv("ADMIN_KEY", raising=False)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(security.require_admin_key(x_admin_key=None))
+    assert exc.value.status_code == 503
+
+
+def test_require_admin_key_accepts_correct(monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    assert asyncio.run(security.require_admin_key(x_admin_key="hr")) is None
+
+
+def test_require_admin_key_rejects_wrong(monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(security.require_admin_key(x_admin_key="nope"))
+    assert exc.value.status_code == 401

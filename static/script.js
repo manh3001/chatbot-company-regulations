@@ -82,7 +82,7 @@ function startBotMessage() {
       body.textContent += delta;
       scrollToBottom();
     },
-    finalize(answer, timestamp, source) {
+    finalize(answer, timestamp, source, turnId) {
       body.innerHTML = renderMarkdown(answer || "");
 
       if (source) {
@@ -101,6 +101,38 @@ function startBotMessage() {
           scrollToBottom();
         });
         msg.append(chip, panel);
+      }
+
+      if (turnId != null) {
+        const fb = document.createElement("div");
+        fb.className = "feedback";
+        const up = document.createElement("button");
+        up.type = "button";
+        up.className = "fb-btn";
+        up.textContent = "👍";
+        const down = document.createElement("button");
+        down.type = "button";
+        down.className = "fb-btn";
+        down.textContent = "👎";
+        const send = async (rating, btn) => {
+          try {
+            const res = await fetch("/feedback", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...apiKeyHeaders() },
+              body: JSON.stringify({ turn_id: turnId, rating }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            btn.classList.add("chosen");
+            up.disabled = true;
+            down.disabled = true;
+          } catch (err) {
+            console.error(err);
+          }
+        };
+        up.addEventListener("click", () => send("up", up));
+        down.addEventListener("click", () => send("down", down));
+        fb.append(up, down);
+        msg.appendChild(fb);
       }
 
       const meta = document.createElement("div");
@@ -131,9 +163,9 @@ function startBotMessage() {
 }
 
 // Dựng lại một câu trả lời đã biết đầy đủ (dùng khi khôi phục lịch sử).
-function appendBotMessage(answer, timestamp, source) {
+function appendBotMessage(answer, timestamp, source, turnId) {
   const handle = startBotMessage();
-  handle.finalize(answer, timestamp, source);
+  handle.finalize(answer, timestamp, source, turnId);
 }
 
 async function sendMessage() {
@@ -171,7 +203,7 @@ async function sendMessage() {
         }
         if (ev.event === "meta") {
           if (payload.session_id) setSessionId(payload.session_id);
-          bot.finalize(payload.answer, payload.timestamp, payload.source);
+          bot.finalize(payload.answer, payload.timestamp, payload.source, payload.turn_id);
           finalized = true;
         } else if (ev.event === "error") {
           bot.error(payload.message || "Đã xảy ra lỗi.");
@@ -241,7 +273,7 @@ async function loadHistory() {
     }
     for (const turn of turns) {
       appendUserMessage(turn.user, turn.timestamp);
-      appendBotMessage(turn.bot, turn.timestamp, turn.source);
+      appendBotMessage(turn.bot, turn.timestamp, turn.source, turn.id);
     }
   } catch (err) {
     console.error(err);

@@ -21,6 +21,9 @@ Vietnamese, matching the language of the source regulations.
 - **Persistent history** — conversations are stored in SQLite and survive
   restarts.
 - **Health check** — verifies both the API and the Ollama connection.
+- **Gap analysis for HR** — thumbs up/down feedback per answer and an `/admin`
+  dashboard showing uncovered questions ("không có thông tin"), recent 👎 answers,
+  and summary stats, filterable by time range. Gated by `ADMIN_KEY`.
 - **Modern web UI** — a responsive, vanilla front end served from `/` with
   light/dark themes, streamed answers, markdown rendering, visible source
   citations, conversation history restored on reload, copy-to-clipboard, and a
@@ -119,6 +122,7 @@ Copy `.env.example` to `.env` and adjust as needed:
 | `API_KEY`            | *(empty)*                | If set, require an `X-API-Key` header on `/ask`, `/ask_stream`, `/history` |
 | `RATE_LIMIT_PER_MINUTE` | `30`                  | Max requests per minute per client (0 = disabled) |
 | `SESSION_SECRET`     | *(empty → ephemeral)*    | HMAC key for signing session ids; set a fixed value so sessions survive restarts |
+| `ADMIN_KEY`          | *(empty → disabled)*     | Key for the HR gap-analysis dashboard at `/admin` (empty returns 503) |
 
 > `.env` holds local settings only and is git-ignored — never commit it.
 
@@ -134,6 +138,9 @@ Copy `.env.example` to `.env` and adjust as needed:
 | `POST` | `/ask`                 | Ask a question, get a single JSON answer       |
 | `POST` | `/ask_stream`          | Ask a question, stream the answer as plain text|
 | `GET`  | `/history/{session_id}`| Retrieve conversation history for a session    |
+| `POST` | `/feedback`            | Rate an answer (`{turn_id, rating}`)           |
+| `GET`  | `/admin/stats`         | Gap-analysis summary (requires `X-Admin-Key`)  |
+| `GET`  | `/admin`               | HR dashboard page                              |
 | `GET`  | `/health`              | API and Ollama connectivity check              |
 | `GET`  | `/`                    | Web UI                                          |
 

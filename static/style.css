@@ -168,6 +168,20 @@ body {
 }
 .copy-btn:hover { color: var(--accent); }
 
+.feedback { display: flex; gap: 6px; margin-top: 4px; }
+.fb-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 1px 6px;
+  line-height: 1.4;
+}
+.fb-btn:hover { border-color: var(--accent); }
+.fb-btn.chosen { background: rgba(127, 127, 127, 0.2); }
+.fb-btn:disabled { cursor: default; opacity: 0.8; }
+
 .typing { display: inline-flex; gap: 4px; padding: 4px 0; }
 .typing span {
   width: 7px;
@@ -223,3 +237,24 @@ body {
   .app { max-width: 100%; }
   .message { max-width: 90%; }
 }
+
+.dash-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+.dash-section h2 { font-size: 1rem; margin: 0 0 8px; }
+.dash-section table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.dash-section th, .dash-section td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.neg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.neg-list li { border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.neg-q { font-weight: 600; }
+.neg-a { color: var(--text-muted); font-size: 0.9rem; }
+.neg-t { color: var(--text-muted); font-size: 0.75rem; }
+#admin-key { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); }
+#range { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); }
