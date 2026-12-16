@@ -1,0 +1,12 @@
+[
+  {"id": "gio-lam-viec", "question": "Giờ làm việc là mấy giờ?",
+   "expect": {"source_id": "2", "contains": ["08:00", "17:00"]}},
+  {"id": "nghi-trua", "question": "Nghỉ trưa từ mấy giờ đến mấy giờ?",
+   "expect": {"source_id": "2", "contains": ["12:00"]}},
+  {"id": "nghi-phep", "question": "Một năm được bao nhiêu ngày phép?",
+   "expect": {"source_id": "6", "contains": ["12"]}},
+  {"id": "ngay-tra-luong", "question": "Ngày trả lương cố định là ngày nào?",
+   "expect": {"source_id": "7", "contains": ["05"]}},
+  {"id": "ngoai-noi-quy", "question": "Công ty có hỗ trợ tiền xăng xe không?",
+   "expect": {"no_info": true}}
+]

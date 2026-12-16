@@ -191,6 +191,28 @@ Node-based unit tests:
 node --test "tests/frontend/**/*.test.js"
 ```
 
+## Running the eval harness
+
+The eval harness runs a golden question set through the **real** QA pipeline and
+grades each answer (deterministic rules + optional LLM-as-judge). It needs Ollama
+running (it calls the model), so it is separate from the offline `pytest` suite.
+
+```bash
+# Deterministic grading only
+python -m app.eval
+
+# Also run the optional LLM-as-judge on cases that declare a `judge` field
+python -m app.eval --judge
+
+# Custom golden set
+python -m app.eval --golden path/to/golden.json
+```
+
+Edit `eval/golden.json` to add cases. Each case has a `question` and an `expect`
+block with optional `source_id`, `contains`, `no_info`, and `judge`. The command
+exits non-zero if any case fails — suitable for a dedicated CI job with Ollama.
+The pure grading functions have offline unit tests in `tests/test_eval.py`.
+
 ## License
 
 This project is provided as-is for internal and educational use.
