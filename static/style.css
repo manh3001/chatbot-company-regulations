@@ -168,6 +168,20 @@ body {
 }
 .copy-btn:hover { color: var(--accent); }
 
+.feedback { display: flex; gap: 6px; margin-top: 4px; }
+.fb-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 1px 6px;
+  line-height: 1.4;
+}
+.fb-btn:hover { border-color: var(--accent); }
+.fb-btn.chosen { background: rgba(127, 127, 127, 0.2); }
+.fb-btn:disabled { cursor: default; opacity: 0.8; }
+
 .typing { display: inline-flex; gap: 4px; padding: 4px 0; }
 .typing span {
   width: 7px;
