@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HR Dashboard — Gap Analysis</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <h1>Gap Analysis — Nội quy</h1>
+      <div class="header-actions">
+        <input id="admin-key" type="password" placeholder="ADMIN_KEY" aria-label="ADMIN_KEY" />
+        <select id="range" aria-label="Khoảng thời gian">
+          <option value="7">7 ngày</option>
+          <option value="30" selected>30 ngày</option>
+          <option value="0">Tất cả</option>
+        </select>
+        <button id="refresh" type="button">Tải</button>
+      </div>
+    </header>
+    <main id="dash" class="chat-box">
+      <div id="dash-msg" class="empty-state">Nhập ADMIN_KEY rồi bấm Tải.</div>
+      <section id="stats" class="dash-section" hidden></section>
+      <section id="gaps" class="dash-section" hidden></section>
+      <section id="negatives" class="dash-section" hidden></section>
+    </main>
+  </div>
+  <script src="/static/admin.js"></script>
+</body>
+</html>
