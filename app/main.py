@@ -23,6 +23,8 @@ from app.rag_chain import (
     load_cache,
     save_cache,
     format_history,
+    compute_doc_hash,
+    check_context_fits,
 )
 
 load_dotenv()
@@ -79,6 +81,22 @@ def get_context(question: str) -> str:
     if context_fits:
         return context_text
     return retrieval.select_context(SECTIONS, question, CONTEXT_BUDGET_CHARS)
+
+
+RULES_PATH = "data/company_rules.txt"
+
+
+def reload_rules(new_text: str) -> dict:
+    """Ghi nội quy mới ra file và nạp lại các global (giữ nguyên prompt/llm)."""
+    global context_text, DOC_HASH, SECTIONS, context_fits, CACHE
+    with open(RULES_PATH, "w", encoding="utf-8") as f:
+        f.write(new_text)
+    context_text = new_text
+    DOC_HASH = compute_doc_hash(new_text)
+    SECTIONS = rules.parse_sections(new_text)
+    context_fits = check_context_fits(new_text, _num_ctx)
+    CACHE = load_cache(DOC_HASH)
+    return {"doc_hash": DOC_HASH, "sections": len(SECTIONS)}
 
 logger.info("🌟 QA components loaded thành công")
 

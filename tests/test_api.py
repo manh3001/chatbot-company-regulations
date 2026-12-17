@@ -61,6 +61,33 @@ def client():
     return TestClient(app)
 
 
+@pytest.fixture
+def rules_sandbox(tmp_path, monkeypatch):
+    """Reload nội quy mà không clobber file thật hay rò rỉ global sang test khác."""
+    keys = ["context_text", "SECTIONS", "DOC_HASH", "CACHE", "context_fits"]
+    snap = {k: getattr(main_module, k) for k in keys}
+    rules_file = tmp_path / "rules.txt"
+    rules_file.write_text(main_module.context_text, encoding="utf-8")
+    monkeypatch.setattr(main_module, "RULES_PATH", str(rules_file))
+    yield rules_file
+    for k, v in snap.items():
+        setattr(main_module, k, v)
+
+
+def test_reload_rules_updates_globals(rules_sandbox):
+    new_text = (
+        main_module.context_text
+        + "\n\n---\n\n# 99. Mục Thử Nghiệm\n\nQuy định WFH thử nghiệm.\n"
+    )
+    old_hash = main_module.DOC_HASH
+    result = main_module.reload_rules(new_text)
+    assert main_module.context_text == new_text
+    assert any(s["id"] == "99" for s in main_module.SECTIONS)
+    assert main_module.DOC_HASH != old_hash
+    assert result["sections"] == len(main_module.SECTIONS)
+    assert rules_sandbox.read_text(encoding="utf-8") == new_text
+
+
 def test_ask_returns_answer(client, fake_llm):
     r = client.post("/ask", json={"question": "Giờ làm việc?"})
     assert r.status_code == 200
