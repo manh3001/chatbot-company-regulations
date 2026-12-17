@@ -27,6 +27,9 @@ Vietnamese, matching the language of the source regulations.
 - **Gap analysis for HR** — thumbs up/down feedback per answer and an `/admin`
   dashboard showing uncovered questions ("không có thông tin"), recent 👎 answers,
   and summary stats, filterable by time range. Gated by `ADMIN_KEY`.
+- **Live rule editing** — HR can edit the regulations (markdown) at `/admin/editor`,
+  save to hot-reload them without a restart, and browse/restore previous versions.
+  Gated by `ADMIN_KEY`.
 - **Modern web UI** — a responsive, vanilla front end served from `/` with
   light/dark themes, streamed answers, markdown rendering, visible source
   citations, conversation history restored on reload, copy-to-clipboard, and a
@@ -147,6 +150,10 @@ Copy `.env.example` to `.env` and adjust as needed:
 | `POST` | `/feedback`            | Rate an answer (`{turn_id, rating}`)           |
 | `GET`  | `/admin/stats`         | Gap-analysis summary (requires `X-Admin-Key`)  |
 | `GET`  | `/admin`               | HR dashboard page                              |
+| `GET`  | `/admin/rules`         | Current rules + version list (requires `X-Admin-Key`) |
+| `POST` | `/admin/rules`         | Save new rules and hot-reload (`{content, note}`)     |
+| `POST` | `/admin/rules/versions/{id}/restore` | Restore a previous rules version |
+| `GET`  | `/admin/editor`        | Rule editor page                               |
 | `GET`  | `/health`              | API and Ollama connectivity check              |
 | `GET`  | `/`                    | Web UI                                          |
 
