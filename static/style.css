@@ -258,3 +258,22 @@ body {
 .neg-t { color: var(--text-muted); font-size: 0.75rem; }
 #admin-key { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); }
 #range { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); }
+
+.rules-editor {
+  width: 100%;
+  min-height: 320px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.editor-actions { display: flex; gap: 8px; margin-top: 8px; }
+.editor-actions #note { flex: 1; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); }
+.v-meta { flex: 1; font-size: 0.82rem; }
+.neg-list li { display: flex; gap: 8px; align-items: center; }
+#editor-link { align-self: center; color: var(--accent); font-size: 0.9rem; }
