@@ -31,6 +31,17 @@ def _get_conn():
         cols = [r[1] for r in _conn.execute("PRAGMA table_info(turns)").fetchall()]
         if "rating" not in cols:
             _conn.execute("ALTER TABLE turns ADD COLUMN rating INTEGER")
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS rule_versions (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                content    TEXT NOT NULL,
+                timestamp  TEXT NOT NULL,
+                doc_hash   TEXT NOT NULL,
+                note       TEXT
+            )
+            """
+        )
         _conn.commit()
     return _conn
 
@@ -85,9 +96,47 @@ def all_turns(since_ts: str | None = None) -> list[dict]:
     ]
 
 
+def add_rule_version(content: str, timestamp: str, doc_hash: str, note: str = "") -> int:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute(
+            "INSERT INTO rule_versions (content, timestamp, doc_hash, note) VALUES (?, ?, ?, ?)",
+            (content, timestamp, doc_hash, note),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def list_rule_versions() -> list[dict]:
+    with _lock:
+        conn = _get_conn()
+        rows = conn.execute(
+            "SELECT id, timestamp, doc_hash, note, length(content) "
+            "FROM rule_versions ORDER BY id DESC"
+        ).fetchall()
+    return [
+        {"id": i, "timestamp": t, "doc_hash": h, "note": n, "length": ln}
+        for i, t, h, n, ln in rows
+    ]
+
+
+def get_rule_version(version_id: int) -> dict | None:
+    with _lock:
+        conn = _get_conn()
+        row = conn.execute(
+            "SELECT id, content, timestamp, doc_hash, note FROM rule_versions WHERE id = ?",
+            (version_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    i, c, t, h, n = row
+    return {"id": i, "content": c, "timestamp": t, "doc_hash": h, "note": n}
+
+
 def clear_all():
-    """Xoá toàn bộ lịch sử (dùng cho test)."""
+    """Xoá toàn bộ lịch sử và phiên bản nội quy (dùng cho test)."""
     with _lock:
         conn = _get_conn()
         conn.execute("DELETE FROM turns")
+        conn.execute("DELETE FROM rule_versions")
         conn.commit()

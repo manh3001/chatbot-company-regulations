@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Biên tập nội quy</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <h1>Biên tập nội quy</h1>
+      <div class="header-actions">
+        <input id="admin-key" type="password" placeholder="ADMIN_KEY" aria-label="ADMIN_KEY" />
+        <button id="load" type="button">Tải</button>
+      </div>
+    </header>
+    <main class="chat-box">
+      <div id="msg" class="empty-state">Nhập ADMIN_KEY rồi bấm Tải.</div>
+      <textarea id="rules" class="rules-editor" placeholder="Nội dung nội quy (markdown)..."></textarea>
+      <div class="editor-actions">
+        <input id="note" type="text" placeholder="Ghi chú thay đổi (tùy chọn)" aria-label="Ghi chú" />
+        <button id="save" type="button">Lưu &amp; áp dụng</button>
+      </div>
+      <section id="versions" class="dash-section" hidden></section>
+    </main>
+  </div>
+  <script src="/static/editor.js"></script>
+</body>
+</html>

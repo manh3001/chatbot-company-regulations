@@ -32,3 +32,27 @@ def test_get_history_includes_id():
     h = storage.get_history("s")
     assert isinstance(h[0]["id"], int)
     assert h[0]["user"] == "q"
+
+
+def test_add_and_get_rule_version():
+    storage.clear_all()
+    vid = storage.add_rule_version("noi dung", "2026-01-01 00:00:00", "hash1", "ghi chu")
+    assert isinstance(vid, int)
+    v = storage.get_rule_version(vid)
+    assert v["content"] == "noi dung"
+    assert v["note"] == "ghi chu"
+    assert v["doc_hash"] == "hash1"
+
+
+def test_get_rule_version_missing():
+    assert storage.get_rule_version(999999) is None
+
+
+def test_list_rule_versions_metadata_newest_first():
+    storage.clear_all()
+    storage.add_rule_version("a", "2026-01-01 00:00:00", "h1", "first")
+    storage.add_rule_version("bb", "2026-01-02 00:00:00", "h2", "second")
+    vs = storage.list_rule_versions()
+    assert vs[0]["note"] == "second"
+    assert "content" not in vs[0]
+    assert vs[0]["length"] == 2

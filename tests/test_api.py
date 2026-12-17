@@ -61,6 +61,33 @@ def client():
     return TestClient(app)
 
 
+@pytest.fixture
+def rules_sandbox(tmp_path, monkeypatch):
+    """Reload nội quy mà không clobber file thật hay rò rỉ global sang test khác."""
+    keys = ["context_text", "SECTIONS", "DOC_HASH", "CACHE", "context_fits"]
+    snap = {k: getattr(main_module, k) for k in keys}
+    rules_file = tmp_path / "rules.txt"
+    rules_file.write_text(main_module.context_text, encoding="utf-8")
+    monkeypatch.setattr(main_module, "RULES_PATH", str(rules_file))
+    yield rules_file
+    for k, v in snap.items():
+        setattr(main_module, k, v)
+
+
+def test_reload_rules_updates_globals(rules_sandbox):
+    new_text = (
+        main_module.context_text
+        + "\n\n---\n\n# 99. Mục Thử Nghiệm\n\nQuy định WFH thử nghiệm.\n"
+    )
+    old_hash = main_module.DOC_HASH
+    result = main_module.reload_rules(new_text)
+    assert main_module.context_text == new_text
+    assert any(s["id"] == "99" for s in main_module.SECTIONS)
+    assert main_module.DOC_HASH != old_hash
+    assert result["sections"] == len(main_module.SECTIONS)
+    assert rules_sandbox.read_text(encoding="utf-8") == new_text
+
+
 def test_ask_returns_answer(client, fake_llm):
     r = client.post("/ask", json={"question": "Giờ làm việc?"})
     assert r.status_code == 200
@@ -344,3 +371,50 @@ def test_get_context_retrieves_when_overflow(monkeypatch):
     ctx = main_module.get_context("nghỉ phép mấy ngày")
     assert "phép" in ctx.lower()
     assert len(ctx) < len(main_module.context_text)
+
+
+def test_rules_get_requires_admin(client, rules_sandbox, monkeypatch):
+    assert client.get("/admin/rules").status_code == 503
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    assert client.get("/admin/rules").status_code == 401
+    r = client.get("/admin/rules", headers={"X-Admin-Key": "hr"})
+    assert r.status_code == 200
+    assert r.json()["content"] == main_module.context_text
+
+
+def test_rules_post_saves_and_reloads(client, rules_sandbox, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    new_text = main_module.context_text + "\n\n---\n\n# 99. Mục Thử\n\nWFH thử nghiệm.\n"
+    r = client.post(
+        "/admin/rules", json={"content": new_text, "note": "thêm 99"},
+        headers={"X-Admin-Key": "hr"},
+    )
+    assert r.status_code == 200
+    assert any(s["id"] == "99" for s in main_module.SECTIONS)
+    versions = client.get("/admin/rules", headers={"X-Admin-Key": "hr"}).json()["versions"]
+    assert versions[0]["note"] == "thêm 99"
+
+
+def test_rules_post_empty_is_400(client, rules_sandbox, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    r = client.post("/admin/rules", json={"content": "   "}, headers={"X-Admin-Key": "hr"})
+    assert r.status_code == 400
+
+
+def test_rules_version_view_404(client, rules_sandbox, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    assert client.get("/admin/rules/versions/999999", headers={"X-Admin-Key": "hr"}).status_code == 404
+
+
+def test_rules_restore_sets_current(client, rules_sandbox, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "hr")
+    original = main_module.context_text
+    client.post("/admin/rules", json={"content": original, "note": "v-base"},
+                headers={"X-Admin-Key": "hr"})
+    base_id = client.get("/admin/rules", headers={"X-Admin-Key": "hr"}).json()["versions"][0]["id"]
+    client.post("/admin/rules",
+                json={"content": original + "\n\n---\n\n# 99. X\n\nthay đổi.\n", "note": "v2"},
+                headers={"X-Admin-Key": "hr"})
+    rr = client.post(f"/admin/rules/versions/{base_id}/restore", headers={"X-Admin-Key": "hr"})
+    assert rr.status_code == 200
+    assert main_module.context_text == original
