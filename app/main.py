@@ -337,6 +337,61 @@ async def admin_page():
     return FileResponse("static/admin.html")
 
 
+class RulesRequest(BaseModel):
+    content: str
+    note: str = ""
+
+
+@app.get("/admin/rules", dependencies=[Depends(security.require_admin_key)])
+async def admin_rules_get():
+    return {
+        "content": context_text,
+        "doc_hash": DOC_HASH,
+        "versions": await run_in_threadpool(storage.list_rule_versions),
+    }
+
+
+@app.post("/admin/rules", dependencies=[Depends(security.require_admin_key)])
+async def admin_rules_post(req: RulesRequest):
+    if not req.content.strip():
+        raise HTTPException(status_code=400, detail="Nội quy không được để trống.")
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    doc_hash = compute_doc_hash(req.content)
+    await run_in_threadpool(
+        storage.add_rule_version, req.content, timestamp, doc_hash, req.note
+    )
+    result = reload_rules(req.content)
+    return {"ok": True, **result}
+
+
+@app.get("/admin/rules/versions/{version_id}", dependencies=[Depends(security.require_admin_key)])
+async def admin_rules_version(version_id: int):
+    v = await run_in_threadpool(storage.get_rule_version, version_id)
+    if v is None:
+        raise HTTPException(status_code=404, detail="Phiên bản không tồn tại.")
+    return v
+
+
+@app.post("/admin/rules/versions/{version_id}/restore", dependencies=[Depends(security.require_admin_key)])
+async def admin_rules_restore(version_id: int):
+    v = await run_in_threadpool(storage.get_rule_version, version_id)
+    if v is None:
+        raise HTTPException(status_code=404, detail="Phiên bản không tồn tại.")
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    doc_hash = compute_doc_hash(v["content"])
+    await run_in_threadpool(
+        storage.add_rule_version, v["content"], timestamp, doc_hash,
+        f"khôi phục từ #{version_id}",
+    )
+    result = reload_rules(v["content"])
+    return {"ok": True, **result}
+
+
+@app.get("/admin/editor")
+async def admin_editor():
+    return FileResponse("static/editor.html")
+
+
 @app.get("/health")
 async def health():
     """Kiểm tra cả API lẫn kết nối tới Ollama."""
